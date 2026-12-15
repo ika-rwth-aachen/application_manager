@@ -18,7 +18,14 @@ set(msg_files
       "msg/ApplicationHeader.msg"
       "msg/Connection.msg"
       "msg/Topic.msg"
-      "msg/Applications/ObjectDetectionFusionApp.msg"
+      "msg/Applications/CollectivePerceptionApp.msg"
+      "msg/Applications/CooperativePerceptionPlanningApp.msg"
+      "msg/Applications/CooperativeTrajectoryPlanningApp.msg"
+      "msg/Applications/MLModelUpgradeApp.msg"
+      "msg/Applications/ModelTag.msg"
+      "msg/Applications/PosePointCloudDBRecordingApp.msg"
+      "msg/Applications/RitaPerceptionOnDemandApp.msg"
+      "msg/Applications/RitaROSrecordingOnDemandApp.msg"
 )
 
 set(action_files

@@ -2,7 +2,7 @@
 <package format="3">
 
   <name>application_manager_interfaces</name>
-  <version>0.0.0</version>
+  <version>2.2.0</version>
   <description>Interfaces for messages interpreted by Application Manager</description>
 
   <maintainer email="lukas.zanger@rwth-aachen.de">Lukas Zanger</maintainer>

@@ -4,7 +4,13 @@ string id
 # In case of brokered communication: ID of the node running the broker
 string broker_node_id
 
-# IDs of entities which request the connection
+# IDs of entities which request the connection (e.g., approaching vehicles)
+# - If set, the connection is shared by its requesters: it is kept as long as at least one requester requests it.
+#   A shutdown only withdraws the requests of the given requesters, i.e., it has to contain the connection with the
+#   same requester IDs. Use this for connections of applications shared by several requesters.
+# - If empty, the connection is dedicated to the DeploymentRequest: it is removed with the shutdown of the
+#   DeploymentRequest (same ID), which does not need to contain the connection.
+# Do not use the same connection ID both with and without requester IDs: both variants may use the same release names.
 string[] requester_ids
 
 # ID of source node

@@ -3,7 +3,19 @@ ApplicationHeader header
 
 # Type of the application
 uint8 type
-uint8 TYPE_OBJECT_DETECTION_FUSION = 1
+uint8 TYPE_POSE_POINT_CLOUD_DB_RECORDING = 0
+uint8 TYPE_COLLECTIVE_PERCEPTION = 1
+uint8 TYPE_RITA_PERCEPTION_ON_DEMAND = 2
+uint8 TYPE_RITA_ROS_RECORDING_ON_DEMAND = 3
+uint8 TYPE_COOPERATIVE_TRAJECTORY_PLANNING = 4
+uint8 TYPE_ML_MODEL_UPGRADE = 5
+uint8 TYPE_COOPERATIVE_PERCEPTION_PLANNING = 6
 
 # Application-specific data
-ObjectDetectionFusionApp object_detection_fusion_app
+CollectivePerceptionApp collective_perception_app
+CooperativePerceptionPlanningApp cooperative_perception_planning_app
+CooperativeTrajectoryPlanningApp cooperative_trajectory_planning_app
+MLModelUpgradeApp ml_model_upgrade_app
+PosePointCloudDBRecordingApp pose_point_cloud_db_recording_app
+RitaPerceptionOnDemandApp rita_perception_on_demand_app
+RitaROSrecordingOnDemandApp rita_ros_recording_on_demand_app
