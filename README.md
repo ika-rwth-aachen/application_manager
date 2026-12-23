@@ -31,7 +31,7 @@ The applications, ITS services, and their parameters are documented in the [pack
 > :email: ***opensource@ika.rwth-aachen.de***
 
 <p align="center">
-  <img src="doc/assets/application_management.png" alt="Architecture of the application management framework" width="100%">
+  <img src="https://github.com/ika-rwth-aachen/application_manager/raw/main/doc/assets/application_management.png" alt="Architecture of the application management framework" width="100%">
 </p>
 
 ## 🚀 Quick Start
