@@ -1,0 +1,67 @@
+application_manager:
+  ros__parameters:
+
+    # common parameters
+    deployment_action_name: "/event_detector_operator_plugin/operator_plugin/deployment_request"
+    helm_release_tag: "am"                          # prefix for Helm releases installed by the Application Manager
+    namespace: "default"
+    ros_middleware_implementation: "rmw_fastrtps_cpp"
+
+    # application registry parameters
+    secret_credentials_app_registry: "registry-credentials"
+    # configmap_application_registry_interface: "application-registry-interface"
+
+    # application parameters
+    applications:
+
+      pose_point_cloud_db_recording:
+        k8s_node_label_key: "node_id"
+
+    # service parameters
+    services:
+
+      event_detector_database:
+        buffer:
+          default_time: 30.0
+          default_queue_size: 20
+          use_msg_stamp: true
+        analysis:
+          default_period: 3.0
+        large_data_volume_host_path: "/data/large_data" # path on the host
+        database:
+          name: mongodb
+          host: mongodb
+          port: 27017
+          large_data_root: "/event_detector/db/large_data" # path inside the container
+
+    # connection parameters
+    connections:
+      mqtt:
+
+        # Topics already bridged by the initial deployment, skipped by the MQTT clients
+        already_bridged_topics:
+          - /vehicles/vehicle_00/pose
+          - /vehicles/vehicle_01/pose
+          - /vehicles/vehicle_02/pose
+          - /vehicles/vehicle_03/pose
+          - /vehicles/vehicle_04/pose
+          - /vehicles/vehicle_05/pose
+          - /vehicles/vehicle_06/pose
+          - /vehicles/vehicle_07/pose
+          - /vehicles/vehicle_08/pose
+          - /vehicles/vehicle_09/pose
+          - /vehicles/vehicle_10/pose
+          - /vehicles/vehicle_11/pose
+          - /vehicles/vehicle_12/pose
+          - /vehicles/vehicle_13/pose
+          - /vehicles/vehicle_14/pose
+
+        # Kubernetes nodes running an MQTT broker
+        broker_nodes:
+          - cloud
+
+        # Host and port of the MQTT broker by Kubernetes node
+        brokers:
+          cloud:
+            host: mqtt-broker
+            port: 1883

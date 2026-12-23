@@ -1,0 +1,43 @@
+application_manager:
+  ros__parameters:
+
+    # common parameters
+    deployment_action_name: "/analysis/deployment_request"    # one action for the event detectors of all locations
+    helm_release_tag: "am"                          # prefix for Helm releases installed by the Application Manager
+    k8s_node_label_key: "profile"                   # node label of all applications and of the MQTT clients
+    namespace: "default"
+    ros_middleware_implementation: "rmw_zenoh_cpp"  # services connect to the Zenoh router of their node (zenoh-router-<node>)
+
+    # application registry parameters
+    secret_credentials_app_registry: "registry-credentials"
+    # configmap_application_registry_interface: "application-registry-interface"
+
+    # service parameters
+    services:
+
+      cooperative_trajectory_planner:
+        use_sim_time: true                          # /clock from the bag player of the edge unit
+
+      object_fusion:
+        use_sim_time: true                          # /clock from the bag player of the edge unit
+        output_frame: "sumo_map"                    # frame of the planner and of the CPM generation; CAMs/CPMs are transformed into it
+        csv_output: false                           # no trajectory files (CSV, YAML) in the on-demand pods
+        yaml_output: false
+
+    # connection parameters
+    connections:
+      mqtt:
+
+        # Kubernetes nodes running an MQTT broker (one per location, on its edge server)
+        broker_nodes:
+          - srisu4
+          - srisu8
+
+        # Host and port of the MQTT broker by Kubernetes node
+        brokers:
+          srisu4:
+            host: service-mqtt-broker-srisu4
+            port: 1883
+          srisu8:
+            host: service-mqtt-broker-srisu8
+            port: 1883

@@ -1,0 +1,22 @@
+openadservice:
+  name: application-manager
+  image: ghcr.io/ika-rwth-aachen/application_manager:v3.0.0
+  env:
+    # --- name ------
+    NAMESPACE: /
+    NAME: application_manager
+    # --- other -----
+    LOG_LEVEL: info
+    USE_SIM_TIME: false
+    PARAMS: /docker-ros/ws/install/application_manager/share/application_manager/config/params.yml
+  args:
+  - /bin/bash
+  - -ic
+  - |
+    ros2 launch application_manager application_manager.launch.py \
+      namespace:=${NAMESPACE} \
+      name:=${NAME} \
+      log_level:=${LOG_LEVEL} \
+      params:=${PARAMS}
+  rosParamFileMountPath: /docker-ros/ws/install/application_manager/share/application_manager/config/params.yml
+  rosParamFileData: null

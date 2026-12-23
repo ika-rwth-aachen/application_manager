@@ -1,0 +1,9 @@
+apiVersion: v2
+name: application-manager
+version: 3.0.0
+appVersion: 3.0.0
+description: ROS 2 action server that decomposes the applications in deployment requests into ITS services and connections and realizes them on Kubernetes
+dependencies:
+  - repository: oci://ghcr.io/openads-project/openads-helm
+    name: openadservice
+    version: 1.3.2

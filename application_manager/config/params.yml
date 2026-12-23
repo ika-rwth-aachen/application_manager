@@ -1,25 +1,34 @@
+# Default parameters of the Application Manager: the Pose Point Cloud DB Recording application on the
+# cluster of the Quick Start (demo/k3d.yml, demo/demo.yml)
 application_manager:
   ros__parameters:
 
     # common parameters
-    cluster_config: "config/cluster_config.yml"     # either absolute path or relative to the application_manager package
+    # cluster_config: ""         # if empty: KUBECONFIG, in-cluster configuration or ~/.kube/config
     deployment_action_name: "/event_detector_operator_plugin/operator_plugin/deployment_request"
-    namespace: "default"
-    k3d_image_registry: "k3d-application-manager-registry.localhost:41671"
+    ros_middleware_implementation: "rmw_fastrtps_cpp"
+
+    # application registry parameters
+    secret_credentials_app_registry: "registry-credentials"
+    # configmap_application_registry_interface: "application-registry-interface"
+
+    # service parameters
+    services:
+
+      event_detector_database:
+        database:
+          host: "mongodb"
 
     # connection parameters
     connections:
+      mqtt:
 
-      # Kubernetes nodes running the communication brokers
-      communication_broker_nodes:
-        - cloud
-        - edge
+        # Kubernetes nodes running an MQTT broker
+        broker_nodes:
+          - cloud
 
-      # Communication broker parameters by Kubernetes node
-      communication_broker_params:
-        cloud:
-          host: service-mqtt-broker-cloud
-          port: 1883
-        edge:
-          host: service-mqtt-broker-edge
-          port: 1993
+        # Host and port of the MQTT broker by Kubernetes node
+        brokers:
+          cloud:
+            host: "mqtt-broker"
+            port: 1883

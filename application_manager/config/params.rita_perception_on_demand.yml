@@ -1,0 +1,50 @@
+application_manager:
+  ros__parameters:
+
+    # common parameters
+    deployment_action_name: "/event_detector_operator_plugin/operator_plugin/deployment_request"
+    helm_release_tag: "am"                          # prefix for Helm releases installed by the Application Manager
+    namespace: "default"
+    ros_middleware_implementation: "rmw_zenoh_cpp"
+
+    # application registry parameters
+    secret_credentials_app_registry: "registry-credentials"
+    # configmap_application_registry_interface: "application-registry-interface"
+
+    # application parameters
+    applications:
+
+      rita_perception_on_demand:
+        k8s_node_label_key: "profile"
+        srisu_profile_ids_intersection:
+          - srisu1
+          - srisu2
+          - srisu3
+          - srisu4
+        srisu_profile_ids_roundabout:
+          - srisu5
+          - srisu6
+          - srisu7
+          - srisu8
+        pcod:
+          ros_namespace: "perception"
+          ros_node_name: "point_cloud_object_detection"
+          point_cloud_topic: "/drivers/point_cloud_fusion/points"
+          object_list_topic: "/perception/point_cloud_object_detection/object_list"
+          ml_models_volume_claim_name: "persistent-volume-claim-ml-models"
+          ml_models_target_mount_path: "/model-volume"
+          model_repository: ""                      # if empty, the model repository of the ROS parameter file template is used
+          configmap_ros_param_file_template: "pcod-params-template"
+          file_name_ros_param_file_template: "params.yml.tpl"
+        ouster_bottom_lidar:
+          ros_namespace: "/drivers/ouster_lidar_bottom"
+          ros_node_name: "driver"
+          configmap_ros_param_file_template: "ouster-lidar-bottom-params-template"
+          file_name_ros_param_file_template: "driver_params.yaml.tpl"
+          node_port_range_start: 32501
+        ouster_top_lidar:
+          ros_namespace: "/drivers/ouster_lidar_top"
+          ros_node_name: "driver"
+          configmap_ros_param_file_template: "ouster-lidar-top-params-template"
+          file_name_ros_param_file_template: "driver_params.yaml.tpl"
+          node_port_range_start: 32551

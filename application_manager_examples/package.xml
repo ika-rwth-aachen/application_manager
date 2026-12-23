@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>application_manager_examples</name>
+  <version>3.0.0</version>
+  <description>Action clients sending example deployment and shutdown requests of the applications to the Application Manager</description>
+
+  <maintainer email="lukas.zanger@rwth-aachen.de">Lukas Zanger</maintainer>
+  <author email="lukas.zanger@rwth-aachen.de">Lukas Zanger</author>
+
+  <license>Apache-2.0</license>
+
+  <depend>action_msgs</depend>
+  <depend>application_manager_interfaces</depend>
+  <depend>builtin_interfaces</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>rclpy</depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_cmake_clang_format</test_depend>
+  <test_depend>ament_cmake_clang_tidy</test_depend>
+  <test_depend>ament_cmake_flake8</test_depend>
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -1,0 +1,49 @@
+# Custom operator of the MQTT connections, which realizes the custom resources 'MqttConnection' (see
+# custom-operators/README.md#demo). The other custom operators are deployed the same way, each with its image and
+# Custom Resource Definition. The operator is configured by environment variables (see custom-operators/README.md#usage).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: custom-operators
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: custom-operators
+subjects:
+  - kind: ServiceAccount
+    name: custom-operators
+    namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mqtt-connection-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mqtt-connection-operator
+  template:
+    metadata:
+      labels:
+        app: mqtt-connection-operator
+    spec:
+      serviceAccountName: custom-operators
+      nodeSelector:
+        node_id: cloud
+      containers:
+        - name: mqtt-connection-operator
+          image: ghcr.io/ika-rwth-aachen/application_manager/custom-operator/mqtt-connection:v3.0.0
+          # Configuration (here with the values of the defaults): the secret 'registry-credentials' of demo.yml in the
+          # namespace 'default'. Without CONFIGMAP_APPLICATION_REGISTRY_INTERFACE, the chart of the MQTT clients is
+          # taken from the custom resource and pulled on first use.
+          env:
+            - name: NAMESPACE
+              value: default
+            - name: SECRET_CREDENTIALS_APP_REGISTRY
+              value: registry-credentials

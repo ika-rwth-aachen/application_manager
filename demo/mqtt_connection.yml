@@ -1,0 +1,74 @@
+# Custom resource 'MqttConnection' of a shared connection from 'cloud' to 'vehicle_00', as the Application Manager
+# creates it: requested by 'vehicle_00' in two deployment requests ('planning' and 'perception'), each with the topic it
+# needs. The MQTT Connection operator bridges the topics of all requests (see custom-operators/README.md#demo).
+apiVersion: ika.rwth-aachen.de/v1
+kind: MqttConnection
+metadata:
+  name: mqtt-connection-cloud-vehicle-00
+  labels:
+    name: mqtt-connection-cloud-vehicle-00
+    tag: application-manager
+spec:
+  # requests by '<requester ID>@<deployment request ID>'; a JSON merge patch with null withdraws a request
+  requests:
+    vehicle_00@planning:
+      requesterId: vehicle_00
+      ros2mqtt:
+        - rosTopic: /vehicles/vehicle_00/trajectory
+          mqttTopic: mqtt/vehicles/vehicle_00/trajectory
+      mqtt2ros:
+        - rosTopic: /vehicles/vehicle_00/trajectory
+          mqttTopic: mqtt/vehicles/vehicle_00/trajectory
+    vehicle_00@perception:
+      requesterId: vehicle_00
+      ros2mqtt:
+        - rosTopic: /vehicles/vehicle_00/objects
+          mqttTopic: mqtt/vehicles/vehicle_00/objects
+      mqtt2ros:
+        - rosTopic: /vehicles/vehicle_00/objects
+          mqttTopic: mqtt/vehicles/vehicle_00/objects
+  # chart of both MQTT clients by type, as resolved by the Application Manager (without 'chartVersion', the latest
+  # release is used)
+  charts:
+    TYPE_MQTT:
+      chart: oci://ghcr.io/ika-rwth-aachen/mqtt_client/helm/mqtt-client
+  # Helm values of the MQTT client on the source node (chart 'mqtt-client'); the operator adds the bridged topics
+  sourceClient:
+    openadservice:
+      name: mqtt-cloud-vehicle-00-source
+      labels:
+        tag: application-manager
+      nodeSelector:
+        node_id: cloud
+      shm: false
+      env:
+        RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+        NAME: mqtt_cloud_vehicle_00_source
+      rosParamFileData: |
+        mqtt_cloud_vehicle_00_source:
+          ros__parameters:
+            broker:
+              host: mqtt-broker
+              port: 1883
+            client:
+              id: mqtt-cloud-vehicle-00-source
+  # Helm values of the MQTT client on the target node
+  targetClient:
+    openadservice:
+      name: mqtt-cloud-vehicle-00-target
+      labels:
+        tag: application-manager
+      nodeSelector:
+        node_id: vehicle_00
+      shm: false
+      env:
+        RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+        NAME: mqtt_cloud_vehicle_00_target
+      rosParamFileData: |
+        mqtt_cloud_vehicle_00_target:
+          ros__parameters:
+            broker:
+              host: mqtt-broker
+              port: 1883
+            client:
+              id: mqtt-cloud-vehicle-00-target
