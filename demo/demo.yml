@@ -1,0 +1,148 @@
+# Parameters of the Application Manager
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: application-manager-params
+data:
+  params.yml: |
+    application_manager:
+      ros__parameters:
+        # action name of the event detector operator plugin, default of the example action clients
+        deployment_action_name: /event_detector_operator_plugin/operator_plugin/deployment_request
+        ros_middleware_implementation: rmw_fastrtps_cpp
+        secret_credentials_app_registry: registry-credentials
+        services:
+          event_detector_database:
+            database:
+              host: mongodb
+        connections:
+          mqtt:
+            broker_nodes: [cloud]
+            brokers:
+              cloud:
+                host: mqtt-broker
+                port: 1883
+---
+# Registry credentials for the Helm charts and container images of the ITS services: none needed for the public
+# images on ghcr.io
+apiVersion: v1
+kind: Secret
+metadata:
+  name: registry-credentials
+type: kubernetes.io/dockerconfigjson
+stringData:
+  .dockerconfigjson: '{"auths": {}}'
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: application-manager
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: application-manager
+subjects:
+  - kind: ServiceAccount
+    name: application-manager
+    namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+---
+# Application Manager
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application-manager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: application-manager
+  template:
+    metadata:
+      labels:
+        app: application-manager
+    spec:
+      serviceAccountName: application-manager
+      nodeSelector:
+        node_id: cloud
+      containers:
+        - name: application-manager
+          image: ghcr.io/ika-rwth-aachen/application_manager:v3.0.0
+          args: ["ros2", "launch", "application_manager", "application_manager.launch.py", "params:=/config/params.yml"]
+          env:
+            - name: RMW_IMPLEMENTATION
+              value: rmw_fastrtps_cpp
+          volumeMounts:
+            - name: params
+              mountPath: /config
+      volumes:
+        - name: params
+          configMap:
+            name: application-manager-params
+---
+# MQTT broker of the MQTT connections
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mqtt-broker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mqtt-broker
+  template:
+    metadata:
+      labels:
+        app: mqtt-broker
+    spec:
+      nodeSelector:
+        node_id: cloud
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2.0.22
+          args: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mqtt-broker
+spec:
+  selector:
+    app: mqtt-broker
+  ports:
+    - port: 1883
+---
+# Database of the event detector database recording
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongodb
+  template:
+    metadata:
+      labels:
+        app: mongodb
+    spec:
+      nodeSelector:
+        node_id: cloud
+      containers:
+        - name: mongodb
+          image: mongo:8.0
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+spec:
+  selector:
+    app: mongodb
+  ports:
+    - port: 27017

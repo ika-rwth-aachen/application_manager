@@ -1,0 +1,5 @@
+repositories:
+  application_manager_interfaces:
+    type: git
+    url: https://github.com/ika-rwth-aachen/application_manager_interfaces.git
+    version: v2.2.1

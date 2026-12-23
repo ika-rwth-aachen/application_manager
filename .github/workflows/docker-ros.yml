@@ -1,15 +1,29 @@
 name: docker-ros
 
-on: push
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
-
-  ros2-humble:
+  docker-ros:
     runs-on: ubuntu-latest
     steps:
       - uses: ika-rwth-aachen/docker-ros@main
         with:
           platform: amd64
-          target: run
-          base-image: rwthika/ros2:humble
+          target: dev,run
+          base-image: rwthika/ros2:jazzy-ros-base-v26.11b
+          rmw-implementation: rmw_zenoh_cpp
           command: ros2 launch application_manager application_manager.launch.py
+          enable-industrial-ci: false
+          label-maintainer: Institute for Automotive Engineering (ika), RWTH Aachen University <opensource@ika.rwth-aachen.de>
+          label-authors: Institute for Automotive Engineering (ika), RWTH Aachen University <opensource@ika.rwth-aachen.de>
+        env:
+          TARGET_CMAKE_ARGS: -DCMAKE_EXPORT_COMPILE_COMMANDS=1

@@ -1,213 +1,209 @@
-# ==============================================================================
-# MIT License
+# Copyright Institute for Automotive Engineering (ika), RWTH Aachen University
+# SPDX-License-Identifier: Apache-2.0
 
-# Copyright (c) 2025 Institute for Automotive Engineering (ika), RWTH Aachen University
+"""Kopf operator for the Custom Resource 'mqttconnections'.
 
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
+The spec of an 'mqttconnections' Custom Resource declares the complete desired state of an MQTT Connection, which is
+shared by its requesters:
+  - 'requests': requests by request key, each with the ID of its requester ('requesterId', e.g., an approaching
+    vehicle) and the topics to be bridged for it as explicit pairs of ROS and MQTT topic ({'rosTopic', 'mqttTopic'}):
+    'ros2mqtt' (bridged by the source client) and 'mqtt2ros' (bridged by the target client)
+  - 'charts': chart of both clients (type 'TYPE_MQTT'), with reference ('chart') and version ('chartVersion')
+  - 'sourceClient': Helm values of the source MQTT client, which bridges ROS topics to the MQTT broker
+    (chart 'mqtt-client'), without the bridged topics
+  - 'targetClient': Helm values of the target MQTT client, which bridges MQTT topics from the MQTT broker to ROS
+    (chart 'mqtt-client'), without the bridged topics
 
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
+The operator bridges the topics of all requests: it merges the topic pairs of all requests and sets them in the ROS
+configuration of the clients (ROS parameter 'bridge'). So, requests with different topics (e.g., of different
+applications) do not overwrite each other, and the topics of a withdrawn request are not bridged anymore. The clients
+read their topics only at startup, so a client is restarted when its topics change.
 
-# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-# SOFTWARE.
-# ==============================================================================
+Both clients are deployed as separate Helm releases. A client without bridged topics is not deployed (e.g., if no
+request needs a topic in this direction). See 'operator_utils' for the reconciliation of the Helm releases and the
+status.
+"""
 
 import asyncio
-import logging
+from collections.abc import Iterable, Mapping
+from typing import Optional
 
 import kopf
-import yaml
-from kubernetes_asyncio import client, config
-from kubernetes_asyncio.client.exceptions import ApiException
+from operator_utils import (
+    HelmReleaseDefinition,
+    initialize_operator,
+    reconcile_helm_releases,
+    set_ros_parameters_checksum,
+    uninstall_helm_releases,
+    update_ros_parameters,
+)
 
-from helm_api import HelmAPI
-from utils import get_chart_name_and_version, load_yaml_as_dict, save_dict_as_yaml
+GROUP = "ika.rwth-aachen.de"
+VERSION = "v1"
+PLURAL = "mqttconnections"
+LOG_PREFIX = "[MQTT Connection Operator]"
 
-logging.getLogger('pyhelm3.command').setLevel(logging.WARNING)
+SPEC_KEY_SOURCE_CLIENT = "sourceClient"
+SPEC_KEY_TARGET_CLIENT = "targetClient"
+
+# Helm releases of the Custom Resource, one per ITS service (named after the Custom Resource)
+RELEASE_DEFINITIONS = (
+    HelmReleaseDefinition(
+        spec_key=SPEC_KEY_SOURCE_CLIENT,
+        app_type="TYPE_MQTT",
+        release_suffix="-source",
+    ),
+    HelmReleaseDefinition(
+        spec_key=SPEC_KEY_TARGET_CLIENT,
+        app_type="TYPE_MQTT",
+        release_suffix="-target",
+    ),
+)
 
 
 @kopf.on.startup()
 async def init(memo: kopf.Memo, **kwargs) -> None:
-    """Initializes the operator on startup.
-       This function loads the configuration, sets up the Kubernetes client, and initializes
-       the Helm API and custom objects API. It also loads the Helm chart from the application registry.
+    """Initializes the operator on startup (configuration, Kubernetes client, Helm API, and Helm charts).
+
     Args:
         memo (kopf.Memo): A shared memory object for storing data across handlers
         **kwargs: Additional keyword arguments
     """
-    app_type = "TYPE_MQTT"
-    default_chart_name = "mqtt-connection-helm"
-    default_chart_version = "0.1.0"
-    
-    # Load configuration from file
-    with open('/config/config.yml', 'r') as config_file:
-        config_yml = yaml.safe_load(config_file)
-    url_application_registry = config_yml.get('url_application_registry')
-    configmap_application_registry_interface = config_yml.get('configmap_application_registry_interface')
-    configmap_namespace = config_yml.get('configmap_namespace')
-    if not configmap_namespace:
-        configmap_namespace = "default"
-
-    # Set up the Kubernetes client and the Helm API
-    logging.info("Loading in-cluster configuration")
-    config.load_incluster_config()
-    core_v1_api = client.CoreV1Api()
-    memo.helm_api = HelmAPI(url_app_registry=url_application_registry)
-    memo.custom_object = client.CustomObjectsApi()
-
-    # Load the chart from the application registry
-    helm_charts_reference = None
-    if configmap_application_registry_interface:
-        try:
-            helm_charts_configmap = await core_v1_api.read_namespaced_config_map(
-                name=configmap_application_registry_interface,
-                namespace=configmap_namespace
-            )
-            helm_charts_reference = yaml.safe_load(helm_charts_configmap.data["application_registry_interface.yml"])["helm_charts"]
-        except ApiException as e:
-            if e.status == 404:
-                print(f"ERROR: ConfigMap '{configmap_application_registry_interface}' does not exist in namespace {configmap_namespace}.")
-            else:
-                print(f"Error occurred while fetching ConfigMap {configmap_application_registry_interface}: {e}")
-    [chart_name, chart_version] = get_chart_name_and_version(default_chart_name, default_chart_version, app_type, helm_charts_reference)
-    memo.chart = await memo.helm_api.fetch_chart(chart_name=chart_name, version=chart_version)
-    # Bookkeeping of requesters:
-    memo.mounted_path = "bookkeeping_data/"
-    memo.bookkeeping_path = memo.mounted_path + "mqtt_bookkeeping.yml"
-    memo.bookkeeping = await load_yaml_as_dict(memo.bookkeeping_path)
-    # Versioning of operator configurations from CR considering resourceVersion:
-    memo.versioning_path = memo.mounted_path + "mqtt_versioning.yml"
-    memo.versioning = await load_yaml_as_dict(memo.versioning_path)
+    await initialize_operator(memo, RELEASE_DEFINITIONS)
 
 
-@kopf.on.create("ika.rwth-aachen.de", "v1", "mqttconnections")
-async def create_connection(memo, spec, body, **kwargs):
-    """Handles the creation of a new Custom Resource 'mqttconnections'.
-       This function installs or upgrades a Helm release based on the configuration provided 
-       via the Custom Resource.
+@kopf.on.create(GROUP, VERSION, PLURAL)
+@kopf.on.update(GROUP, VERSION, PLURAL, field="spec")
+async def reconcile_connection(memo, spec, status, meta, name, namespace, patch, logger, **kwargs) -> None:
+    """Reconciles the MQTT Connection (Helm releases) with the spec of a Custom Resource 'mqttconnections'.
+
     Args:
         memo (kopf.Memo): A shared memory object for storing data across handlers
-        spec (dict): The specification of the Custom Resource
-        body (dict): The full body of the Custom Resource
+        spec (Mapping): The spec of the Custom Resource
+        status (Mapping): The status of the Custom Resource
+        meta (Mapping): The metadata of the Custom Resource
+        name (str): The name of the Custom Resource (used for the Helm release names)
+        namespace (str): The namespace of the Custom Resource (used as namespace of the Helm releases)
+        patch (kopf.Patch): Patch applied to the Custom Resource after the handler (used to set the status)
+        logger (logging.Logger): Logger of the Custom Resource
         **kwargs: Additional keyword arguments
     """
-    cr_name = body['metadata']['name']
-    logging.info(f"[MQTT Connection Operator] Custom Resource '{cr_name}' was created.")
-    config = dict(spec) # shallow copy, as some keys will be popped
-    config_operator = config.pop("operator", None)
-    verify_operator_config(config_operator, "kopf.on.create('mqttconnections')")
-    assert not config_operator["shutdown"], "[MQTT Connection Operator] kopf.on.create('mqttconnections'): Shutdown is requested but CR is not deployed yet."
-    memo.versioning.setdefault(cr_name, {})
-    memo.versioning[cr_name][body['metadata']['resourceVersion']] = config_operator
-    await save_dict_as_yaml(path=memo.versioning_path, dictionary=memo.versioning)
-    logging.info(f"[MQTT Connection Operator] Requesters of CR '{cr_name}' are: {config_operator['requester']}")
-    await memo.helm_api.install_or_upgrade_release(
-        release_name=cr_name,
-        chart=memo.chart,
-        config=config,
-        namespace=config_operator["namespace"],
+    await reconcile_helm_releases(
+        memo,
+        RELEASE_DEFINITIONS,
+        spec,
+        status,
+        meta,
+        name,
+        namespace,
+        patch,
+        logger,
+        LOG_PREFIX,
+        configure_helm_values=configure_helm_values,
+        plural=PLURAL,
     )
-    logging.info(f"[MQTT Connection Operator] Helm release for CR '{cr_name}' installed with release name '{cr_name}'")
-    memo.bookkeeping[cr_name] = config_operator["requester"]
-    await save_dict_as_yaml(path=memo.bookkeeping_path, dictionary=memo.bookkeeping)
 
 
-@kopf.on.update("ika.rwth-aachen.de", "v1", "mqttconnections")
-async def update_connection(memo, spec, body, retry, **kwargs):
-    """Handles the update of an existing Custom Resource 'mqttconnections'.
-       This function updates the Helm release based on the configuration provided via the
-       the Custom Resource, updates the Bookkeeping, and handles shutdown requests.
+@kopf.on.delete(GROUP, VERSION, PLURAL)
+async def delete_connection(memo, name, namespace, logger, **kwargs) -> None:
+    """Handles the deletion of a Custom Resource 'mqttconnections' by uninstalling its Helm releases.
+
     Args:
         memo (kopf.Memo): A shared memory object for storing data across handlers
-        spec (dict): The specification of the Custom Resource
-        body (dict): The full body of the Custom Resource
-        retry (bool): Indicates if this is a retry of a failed update
+        name (str): The name of the Custom Resource (used for the Helm release names)
+        namespace (str): The namespace of the Custom Resource (used as namespace of the Helm releases)
+        logger (logging.Logger): Logger of the Custom Resource
         **kwargs: Additional keyword arguments
     """
-    cr_name = body['metadata']['name']
-    logging.info(f"[MQTT Connection Operator] Custom Resource '{cr_name}' was updated.")
-    config = dict(spec) # shallow copy, as some keys will be popped
-    config_operator = config.pop("operator", None)
-    verify_operator_config(config_operator, "kopf.on.update('mqttconnections')")
-    memo.versioning[cr_name][body['metadata']['resourceVersion']] = config_operator
-    await save_dict_as_yaml(path=memo.versioning_path, dictionary=memo.versioning)
-    match config_operator["shutdown"]:
-        case True:
-            if not retry:
-                for requester in config_operator["requester"]:
-                    # In case of shutdown request, remove the specified requesters from the bookkeeping
-                    memo.bookkeeping[cr_name].remove(requester)
-                await save_dict_as_yaml(path=memo.bookkeeping_path, dictionary=memo.bookkeeping)
-            if not memo.bookkeeping[cr_name]:
-                # If no requesters are left, delete the CR
-                logging.info(f"[MQTT Connection Operator] No Requesters left. Delete CR '{cr_name}' ..")
-                await memo.custom_object.delete_namespaced_custom_object(
-                    group="ika.rwth-aachen.de",
-                    version="v1",
-                    namespace=config_operator["namespace"],
-                    plural="mqttconnections",
-                    name=cr_name,
-                    grace_period_seconds=5,
-                )
-        case False:
-            if not retry:
-                # Add new requesters to the bookkeeping
-                memo.bookkeeping[cr_name].extend(config_operator["requester"])
-                await save_dict_as_yaml(path=memo.bookkeeping_path, dictionary=memo.bookkeeping)
-        case _:
-            raise Exception("Unexpected Bool")
-    logging.info(f"[MQTT Connection Operator] According to Bookkeeping, Requesters of CR '{cr_name}' are: '{memo.bookkeeping[cr_name]}'")
+    await uninstall_helm_releases(memo, RELEASE_DEFINITIONS, name, namespace, logger, LOG_PREFIX, plural=PLURAL)
 
 
-@kopf.on.delete("ika.rwth-aachen.de", "v1", "mqttconnections")
-async def delete_connection(memo, spec, body, **kwargs):
-    """Handles the deletion of an existing Custom Resource 'mqttconnections'.
-       This function uninstalls the Helm release associated with the Custom Resource and 
-       updates the Bookkeeping.
+def configure_helm_values(spec: Mapping, helm_values: dict) -> dict:
+    """Sets the bridged topics of all requests in the ROS configuration of the source and the target MQTT client.
+
+    A client without bridged topics is not deployed (its Helm values are emptied). A client whose topics change is
+    restarted (checksum of its ROS configuration in its pod template).
+
     Args:
-        memo (kopf.Memo): A shared memory object for storing data across handlers
-        spec (dict): The specification of the Custom Resource
-        body (dict): The full body of the Custom Resource
-        **kwargs: Additional keyword arguments
+        spec (Mapping): The spec of the Custom Resource
+        helm_values (dict): Helm values by 'spec_key' (modified in place)
+    Returns:
+        dict: Additional status fields (ROS topics bridged by the source and by the target client)
     """
-    cr_name = body['metadata']['name']
-    logging.info(f"[MQTT Connection Operator] Custom Resource '{cr_name}' was deleted.")
-    await memo.helm_api.uninstall_release(
-        release_name=cr_name, 
-        namespace=spec["operator"]["namespace"]
-    )
-    memo.bookkeeping.pop(cr_name, None)
-    await save_dict_as_yaml(path=memo.bookkeeping_path, dictionary=memo.bookkeeping)
+    requests = spec.get("requests") or {}
+    requests_ordered = [requests[request_key] or {} for request_key in sorted(requests)]
+    ros2mqtt = merge_topic_pairs((request.get("ros2mqtt") for request in requests_ordered), key="rosTopic")
+    mqtt2ros = merge_topic_pairs((request.get("mqtt2ros") for request in requests_ordered), key="mqttTopic")
+
+    for spec_key, topic_pairs, bridge_config in (
+        (SPEC_KEY_SOURCE_CLIENT, ros2mqtt, build_bridge_config_ros2mqtt(ros2mqtt)),
+        (SPEC_KEY_TARGET_CLIENT, mqtt2ros, build_bridge_config_mqtt2ros(mqtt2ros)),
+    ):
+        if not topic_pairs:
+            helm_values[spec_key] = {}
+            continue
+        update_ros_parameters(helm_values.get(spec_key), {"bridge": bridge_config})
+        set_ros_parameters_checksum(helm_values[spec_key])
+
+    return {
+        "topicsRos2Mqtt": [pair["rosTopic"] for pair in ros2mqtt],
+        "topicsMqtt2Ros": [pair["rosTopic"] for pair in mqtt2ros],
+    }
 
 
-def verify_operator_config(config: dict, caller_name: str) -> None:
-    """Verifies the operator configuration.
-       This function checks whether the required keys are present in the operator configuration.
+def merge_topic_pairs(topic_pair_lists: Iterable[Optional[Iterable[Mapping]]], key: str) -> list[dict]:
+    """Merges lists of topic pairs ({'rosTopic', 'mqttTopic'}) without duplicates, keeping the order of their first occurrence
+
+    Topic pairs are identified by the topic the client subscribes to ('key'). If several pairs share this topic, the
+    first one is used.
+
     Args:
-        config (dict): The operator configuration
-        caller_name (str): The name of the caller function for logging purposes
-    Raises:
-        AssertionError: If any required key is missing from the configuration
+        topic_pair_lists (Iterable[Iterable[Mapping]]): Lists of topic pairs (e.g., of all requests)
+        key (str): Key identifying a topic pair, i.e., 'rosTopic' (source client) or 'mqttTopic' (target client)
+    Returns:
+        list[dict]: Merged topic pairs
     """
-    assert config.get("requester", None) is not None, (
-        caller_name + " cannot find the requester of the MQTT connection in the operator config"
-    )
-    assert config.get("namespace", None) is not None, (
-        caller_name + " cannot find the namespace of the MQTT connection in the operator config"
-    )
-    assert config.get("shutdown", None) is not None, (
-        caller_name + " cannot find the shutdown flag of the MQTT connection in the operator config"
-    )
+    merged = {}
+    for topic_pairs in topic_pair_lists:
+        for topic_pair in topic_pairs or []:
+            merged.setdefault(topic_pair[key], {"rosTopic": topic_pair["rosTopic"], "mqttTopic": topic_pair["mqttTopic"]})
+    return list(merged.values())
+
+
+def build_bridge_config_ros2mqtt(topic_pairs: list[Mapping]) -> dict:
+    """Builds the bridge configuration of the source client, which bridges ROS topics to the MQTT broker
+
+    The bridge configuration is the ROS parameter 'bridge' of the 'mqtt_client'.
+
+    Args:
+        topic_pairs (list[Mapping]): Topic pairs ({'rosTopic', 'mqttTopic'}) to be bridged
+    Returns:
+        dict: Bridge configuration
+    """
+    return {
+        "ros2mqtt": {
+            "ros_topics": [pair["rosTopic"] for pair in topic_pairs],
+            **{pair["rosTopic"]: {"mqtt_topic": pair["mqttTopic"]} for pair in topic_pairs},
+        }
+    }
+
+
+def build_bridge_config_mqtt2ros(topic_pairs: list[Mapping]) -> dict:
+    """Builds the bridge configuration of the target client, which bridges MQTT topics from the MQTT broker to ROS
+
+    The bridge configuration is the ROS parameter 'bridge' of the 'mqtt_client'.
+
+    Args:
+        topic_pairs (list[Mapping]): Topic pairs ({'rosTopic', 'mqttTopic'}) to be bridged
+    Returns:
+        dict: Bridge configuration
+    """
+    return {
+        "mqtt2ros": {
+            "mqtt_topics": [pair["mqttTopic"] for pair in topic_pairs],
+            **{pair["mqttTopic"]: {"ros_topic": pair["rosTopic"]} for pair in topic_pairs},
+        }
+    }
 
 
 if __name__ == "__main__":

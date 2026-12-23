@@ -10,57 +10,84 @@ spec:
     - name: v1
       served: true
       storage: true
+      subresources:
+        # status is written by the operator only (via the status subresource)
+        status: {}
+      additionalPrinterColumns:
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Requesters
+          type: string
+          jsonPath: .status.requesters
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
       schema:
         openAPIV3Schema:
           type: object
           properties:
-            spec: 
+            spec:
               type: object
               properties:
-                operator:
+                requests:
                   type: object
-                  properties:
-                    namespace:
-                      type: string 
-                      description: Kubernetes namespace
-                    requester: 
-                      type: array
-                      items:
+                  description: >-
+                    requests by request key ('<requester ID>@<DeploymentRequest ID>'). Requests are added or
+                    withdrawn via JSON merge patch (null withdraws a request). Without requests, the Helm release
+                    is uninstalled, but the Custom Resource is kept.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      requesterId:
                         type: string
-                      description: stores the requesters
-                    shutdown:
-                      type: boolean
-                name: 
-                  type: string
-                commandOverride: 
-                  type: array
-                  items: 
-                    type: string
-                replicaCount:
-                  type: integer
-                labelTag:
-                  type: string
-                resourceLabels: 
+                        description: ID of the requester (e.g., an approaching vehicle)
+                charts:
                   type: object
+                  description: >-
+                    Helm charts of the ITS services by application type (TYPE_POINT_CLOUD_OBJECT_DETECTION).
                   additionalProperties:
-                    type: string
-                terminationGracePeriodSeconds:
-                  type: integer
-                image: 
+                    type: object
+                    required:
+                      - chart
+                    properties:
+                      chart:
+                        type: string
+                        description: >-
+                          chart reference 'oci://<registry>/<path>/<chart>' (without tag) or absolute path to a
+                          chart archive or directory in the operator container
+                      chartVersion:
+                        type: string
+                        # null removes the version via JSON merge patch
+                        nullable: true
+                        description: exact chart version (OCI tag); without it, the latest release is used
+                pointCloudObjectDetection:
                   type: object
-                  properties:
-                    repository: 
-                      type: string
-                    tag: 
-                      type: string
-                nodeSelector:
-                  type: object
-                  additionalProperties:
-                    type: string
-                configDetection:
-                  type: object
+                  description: >-
+                    Helm values of the Point Cloud Object Detection (chart 'point-cloud-object-detection', based on
+                    the OpenADS base chart 'openadservice', values below 'openadservice', whose schema the chart
+                    defines)
+                  # the values are not pruned: the chart defines their schema
                   x-kubernetes-preserve-unknown-fields: true
-                  description: stores the configuration
+            status:
+              type: object
+              description: observed state, written by the operator
+              properties:
+                phase:
+                  type: string
+                  description: Running (at least one request) or Idle (no request)
+                requesters:
+                  type: array
+                  items:
+                    type: string
+                releases:
+                  type: array
+                  description: names of the installed Helm releases
+                  items:
+                    type: string
+                observedGeneration:
+                  type: integer
+                  format: int64
   # either Namespaced or Cluster
   scope: Namespaced
   names:

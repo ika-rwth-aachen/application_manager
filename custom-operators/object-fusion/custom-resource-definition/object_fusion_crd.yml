@@ -10,102 +10,159 @@ spec:
     - name: v1
       served: true
       storage: true
+      subresources:
+        # status is written by the operator only (via the status subresource)
+        status: {}
+      additionalPrinterColumns:
+        - name: Location
+          type: string
+          jsonPath: .spec.location
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Requesters
+          type: string
+          jsonPath: .status.requesters
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
       schema:
         openAPIV3Schema:
           type: object
           properties:
-            spec: 
+            spec:
               type: object
+              description: desired state of the object fusion at a location
               properties:
-                operator: 
+                location:
+                  type: string
+                  description: ID of the location (e.g., intersection)
+                locationInputs:
                   type: object
+                  description: >-
+                    input topics of the stationary sensors at the location (e.g., roadside units),
+                    fused as long as at least one request exists
                   properties:
-                    namespace:
-                      type: string 
-                      description: Kubernetes namespace
-                    requester: 
+                    topicsEgoData:
                       type: array
                       items:
                         type: string
-                      description: stores the requesters
-                    shutdown:
-                      type: boolean
-                    topicsEgoData: 
+                    topicsObjectlist:
                       type: array
                       items:
                         type: string
-                    topicsObjectlist: 
+                    topicsCam:
                       type: array
                       items:
                         type: string
-                fusion: 
-                  type: object
-                  properties:
-                    name: 
-                      type: string
-                    commandOverride: 
+                    topicsCpm:
                       type: array
-                      items: 
+                      items:
                         type: string
-                    replicaCount:
-                      type: integer
-                    labelTag:
-                      type: string
-                    resourceLabels: 
-                      type: object
-                      additionalProperties:
-                        type: string
-                    terminationGracePeriodSeconds:
-                      type: integer
-                    image: 
-                      type: object
-                      properties:
-                        repository: 
-                          type: string
-                        tag: 
-                          type: string
-                    nodeSelector:
-                      type: object
-                      additionalProperties:
-                        type: string
-                    configFusion:
-                      type: object
-                      x-kubernetes-preserve-unknown-fields: true
-                      description: stores the configuration
-                watcher:
+                requests:
                   type: object
-                  properties:
-                    name: 
-                      type: string
-                    commandOverride: 
-                      type: array
-                      items: 
+                  description: >-
+                    requests by request key ('<requester ID>@<DeploymentRequest ID>'). Requests are added or
+                    withdrawn via JSON merge patch (null withdraws a request). Without requests, the object fusion
+                    is stopped, but the Custom Resource is kept.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      requesterId:
                         type: string
-                    replicaCount:
-                      type: integer
-                    labelTag:
-                      type: string
-                    resourceLabels: 
-                      type: object
-                      additionalProperties:
-                        type: string
-                    terminationGracePeriodSeconds:
-                      type: integer
-                    image:
-                      type: object
-                      properties:
-                        repository: 
+                        description: ID of the requester (e.g., an approaching vehicle)
+                      topicsEgoData:
+                        type: array
+                        items:
                           type: string
-                        tag: 
+                      topicsObjectlist:
+                        type: array
+                        items:
                           type: string
-                    nodeSelector:
-                      type: object
-                      additionalProperties:
+                      topicsCam:
+                        type: array
+                        items:
+                          type: string
+                      topicsCpm:
+                        type: array
+                        items:
+                          type: string
+                charts:
+                  type: object
+                  description: >-
+                    Helm charts of the ITS services by application type (TYPE_OBJECT_FUSION,
+                    TYPE_K8S_CONFIGMAP_WATCHER).
+                  additionalProperties:
+                    type: object
+                    required:
+                      - chart
+                    properties:
+                      chart:
                         type: string
-                    configWatcher:
-                      type: object
-                      x-kubernetes-preserve-unknown-fields: true
-                      description: stores the configuration
+                        description: >-
+                          chart reference 'oci://<registry>/<path>/<chart>' (without tag) or absolute path to a
+                          chart archive or directory in the operator container
+                      chartVersion:
+                        type: string
+                        # null removes the version via JSON merge patch
+                        nullable: true
+                        description: exact chart version (OCI tag); without it, the latest release is used
+                objectFusion:
+                  type: object
+                  description: >-
+                    Helm values of the Object Fusion (chart 'object-fusion', based on the OpenADS base chart
+                    'openadservice', values below 'openadservice', whose schema the chart defines). The input topics
+                    (ROS parameter file 'openadservice.rosParamFileData') are set by the operator based on the
+                    location inputs and the requests.
+                  # the values are not pruned: the chart defines their schema
+                  x-kubernetes-preserve-unknown-fields: true
+                k8sConfigmapWatcher:
+                  type: object
+                  description: >-
+                    Helm values of the K8s ConfigMap Watcher (chart 'k8s-configmap-watcher', based on the OpenADS base
+                    chart 'openadservice', values below 'openadservice', whose schema the chart defines), which
+                    applies changes of the ROS configuration to the running Object Fusion
+                  # the values are not pruned: the chart defines their schema
+                  x-kubernetes-preserve-unknown-fields: true
+            status:
+              type: object
+              description: observed state of the object fusion, written by the operator
+              properties:
+                phase:
+                  type: string
+                  description: Running (at least one request) or Idle (no request)
+                requesters:
+                  type: array
+                  items:
+                    type: string
+                releases:
+                  type: array
+                  description: names of the installed Helm releases
+                  items:
+                    type: string
+                topicsEgoData:
+                  type: array
+                  description: ego data topics the object fusion subscribes to
+                  items:
+                    type: string
+                topicsObjectlist:
+                  type: array
+                  description: object list topics the object fusion subscribes to
+                  items:
+                    type: string
+                topicsCam:
+                  type: array
+                  description: CAM topics the object fusion subscribes to
+                  items:
+                    type: string
+                topicsCpm:
+                  type: array
+                  description: CPM topics the object fusion subscribes to
+                  items:
+                    type: string
+                observedGeneration:
+                  type: integer
+                  format: int64
   # either Namespaced or Cluster
   scope: Namespaced
   names:

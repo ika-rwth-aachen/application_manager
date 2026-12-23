@@ -12,14 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from ament_flake8.main import main_with_errors
+from pathlib import Path
+
 import pytest
+from ament_flake8.main import main_with_errors
+
+PACKAGE_DIR = Path(__file__).resolve().parents[1]
+# flake8 configuration of the repository (OpenADS dev environment), also used by the pre-commit hooks
+CONFIG_FILE = PACKAGE_DIR.parent / ".vscode" / "lint" / "ament_flake8.ini"
 
 
 @pytest.mark.flake8
 @pytest.mark.linter
 def test_flake8():
-    rc, errors = main_with_errors(argv=[])
-    assert rc == 0, \
-        'Found %d code style errors / warnings:\n' % len(errors) + \
-        '\n'.join(errors)
+    """Checks the code style of the package with the flake8 configuration of the repository"""
+    rc, errors = main_with_errors(argv=["--config", str(CONFIG_FILE), str(PACKAGE_DIR)])
+    assert rc == 0, "Found %d code style errors / warnings:\n" % len(errors) + "\n".join(errors)

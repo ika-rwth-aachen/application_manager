@@ -1,0 +1,140 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  # <plural>.<group>
+  name: cooperativetrajectoryplanners.ika.rwth-aachen.de
+spec:
+  group: ika.rwth-aachen.de
+  # list of versions supported by this CustomResourceDefinition
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        # status is written by the operator only (via the status subresource)
+        status: {}
+      additionalPrinterColumns:
+        - name: Location
+          type: string
+          jsonPath: .spec.location
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Requesters
+          type: string
+          jsonPath: .status.requesters
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                location:
+                  type: string
+                  description: ID of the location (e.g., intersection)
+                locationInputs:
+                  type: object
+                  description: >-
+                    inputs of the stationary sensors at the location (e.g., roadside units),
+                    used as long as at least one request exists
+                  properties:
+                    topicsObjectlist:
+                      type: array
+                      items:
+                        type: string
+                requests:
+                  type: object
+                  description: >-
+                    requests by request key ('<vehicle ID>@<DeploymentRequest ID>'). Requests are added or
+                    withdrawn via JSON merge patch (null withdraws a request). Without requests, the cooperative
+                    trajectory planner is stopped, but the Custom Resource is kept.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      requesterId:
+                        type: string
+                        description: ID of the requesting vehicle
+                      topicEgoData:
+                        type: string
+                        description: EgoData topic of the vehicle (ego input of the planner)
+                      topicCam:
+                        type: string
+                        description: CAM topic of the vehicle (ego input of the planner, preferred over topicEgoData)
+                      topicRoute:
+                        type: string
+                      topicTrajectory:
+                        type: string
+                charts:
+                  type: object
+                  description: >-
+                    Helm charts of the ITS services by application type (TYPE_COOPERATIVE_TRAJECTORY_PLANNER,
+                    TYPE_K8S_CONFIGMAP_WATCHER).
+                  additionalProperties:
+                    type: object
+                    required:
+                      - chart
+                    properties:
+                      chart:
+                        type: string
+                        description: >-
+                          chart reference 'oci://<registry>/<path>/<chart>' (without tag) or absolute path to a
+                          chart archive or directory in the operator container
+                      chartVersion:
+                        type: string
+                        # null removes the version via JSON merge patch
+                        nullable: true
+                        description: exact chart version (OCI tag); without it, the latest release is used
+                cooperativeTrajectoryPlanner:
+                  type: object
+                  description: >-
+                    Helm values of the Cooperative Trajectory Planner (chart 'cooperative-trajectory-planner', based
+                    on the OpenADS base chart 'openadservice', values below 'openadservice', whose schema the chart
+                    defines). The vehicles and object list topics (ROS parameter file
+                    'openadservice.rosParamFileData') are set by the operator based on the requests and the location
+                    inputs.
+                  # the values are not pruned: the chart defines their schema
+                  x-kubernetes-preserve-unknown-fields: true
+                k8sConfigmapWatcher:
+                  type: object
+                  description: >-
+                    Helm values of the K8s ConfigMap Watcher (chart 'k8s-configmap-watcher', based on the OpenADS base
+                    chart 'openadservice', values below 'openadservice', whose schema the chart defines), which
+                    applies changes of the ROS configuration to the running Cooperative Trajectory Planner
+                  # the values are not pruned: the chart defines their schema
+                  x-kubernetes-preserve-unknown-fields: true
+            status:
+              type: object
+              description: observed state, written by the operator
+              properties:
+                phase:
+                  type: string
+                  description: Running (at least one request) or Idle (no request)
+                requesters:
+                  type: array
+                  items:
+                    type: string
+                releases:
+                  type: array
+                  description: names of the installed Helm releases
+                  items:
+                    type: string
+                observedGeneration:
+                  type: integer
+                  format: int64
+                topicsObjectlist:
+                  type: array
+                  description: object list topics the cooperative trajectory planner subscribes to
+                  items:
+                    type: string
+  # either Namespaced or Cluster
+  scope: Namespaced
+  names:
+    plural: cooperativetrajectoryplanners
+    singular: cooperativetrajectoryplanner
+    kind: CooperativeTrajectoryPlanner
+    shortNames:
+    - ctp

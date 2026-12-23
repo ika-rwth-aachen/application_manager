@@ -1,1 +1,2 @@
-kubernetes --ignore-installed PyYAML
+kubernetes==34.1.0
+git+https://github.com/stackhpc/pyhelm3.git

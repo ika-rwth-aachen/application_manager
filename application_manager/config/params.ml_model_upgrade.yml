@@ -1,0 +1,98 @@
+application_manager:
+  ros__parameters:
+
+    # common parameters
+    deployment_action_name: "/analysis/deployment_request"
+    helm_release_tag: "am"                          # prefix for Helm releases installed by the Application Manager
+    namespace: "default"
+    ros_middleware_implementation: "rmw_zenoh_cpp"
+
+    # application registry parameters
+    secret_credentials_app_registry: "registry-credentials"
+    # configmap_application_registry_interface: "application-registry-interface"
+    uri_model_registry: "http://mlflow:5000"        # MLflow tracking URI, e.g., of an MLflow server or of the MLflow API of a GitLab project
+
+    # application parameters
+    applications:
+
+      ml_model_upgrade:
+        model_repo_path: "/model-volume/models"
+        ml_models_volume_claim_name: "persistent-volume-claim-ml-models"
+        target_k8s_node_label_key: "profile"
+        baseline_its_service_name_prefix: "point-cloud-object-detection"  # gets appended with the suffix according to the value of 'target_k8s_node_label_key'; baseline pod and ConfigMap '<prefix>-<node>-params-yml'
+        triton_server_port: 8000
+        strategy_dynamic_reconfiguration:
+          ros_node_name: "point_cloud_object_detection"
+          ros_namespace: "perception"
+        strategy_shadow_mode:
+          ros_node_name: "point_cloud_object_detection_shadow"
+          ros_namespace: "perception"
+          its_service_point_cloud_object_detection:
+            point_cloud_topic: "/drivers/point_cloud_fusion/points"
+            baseline_object_list_topic: "/perception/point_cloud_object_detection/object_list"
+            shadow_object_list_topic: "/perception/point_cloud_object_detection_shadow/object_list"
+
+      shadow_mode_detection_eval:
+        k8s_node_label_key: "profile"
+        database_host_k8s_node_label_value: "server"
+        eval_metrics_topic_type: "shadow_mode_detection_eval_msgs__DetectionEvalMetrics"
+        shadow_mode_evaluator_rule:    # parameters of the ShadowModeEvaluatorRule of the Event Detector Recording Trigger
+          # discrepancy quantification
+          stamp_tolerance: 0.0          # [s] 0 = pair frames by identical header stamp
+          iou_fg: 0.5                   # foreground threshold: same-class pairs with IoU >= iou_fg are AGREEMENT, below it LOCALIZATION
+          iou_bg: 0.1                   # background threshold: pairs with IoU < iou_bg are rejected (objects become BASELINE_ONLY / CANDIDATE_ONLY)
+          # temporal confirmation
+          persistence_m: 3              # M-of-N persistence of structural discrepancies
+          persistence_n: 5
+          persistence_gate: 1.5         # [m]
+          cusum_k: 0.5                  # [sigma]
+          cusum_h: 5.0                  # [sigma]
+          cusum_z_clip: 2.5             # [sigma] max standardized sample per frame -> >= 3 elevated frames per alarm (0 = no clipping)
+          reference_frames: 600         # CUSUM warm-up (60 s at 10 Hz)
+          # reference_mu: [0.05, 0.01, 0.0]     # optional static CUSUM reference from an A/A run
+          # reference_sigma: [0.03, 0.02, 0.05]
+          # trigger policy
+          point_threshold: 0.0          # 0 = POINT trigger disabled
+          budget_seconds_per_hour: 300.0
+          aggregation_window_size: 50
+          # recording window
+          past_buffer_duration: 3.0
+          future_duration: 0.0
+          trigger_cooldown: 5.0
+          # recording infrastructure (BagRecordingTriggerRule)
+          target_client:
+            name: "srisu"
+            start_recording_topic: "/event_detector_bag_recording/start_recording"
+            stop_recording_topic: "/event_detector_bag_recording/end_recording"
+          target_topics_to_record:
+            - "/tf"
+            - "/tf_static"
+            - "/drivers/bosch_camera_left/image_raw/compressed"
+            - "/drivers/bosch_camera_right/image_raw/compressed"
+            - "/drivers/point_cloud_fusion/points/cloudini"
+            - "/perception/point_cloud_object_detection/object_list"
+
+    # service parameters
+    services:
+
+      event_detector_database:
+        buffer:
+          default_time: 60.0
+          default_queue_size: 20
+          use_msg_stamp: true
+        analysis:
+          default_period: 60.0
+        database:
+          name: "db"
+          host: "mongodb"
+          user: "writer"
+          pass: "password"
+          port: 27017
+
+      event_detector_recording_trigger:
+        buffer:
+          default_time: 2.0
+          default_queue_size: 10
+          use_msg_stamp: true
+        analysis:
+          default_period: 0.1

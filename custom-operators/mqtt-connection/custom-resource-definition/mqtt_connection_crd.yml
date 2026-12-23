@@ -10,87 +10,128 @@ spec:
     - name: v1
       served: true
       storage: true
+      subresources:
+        # status is written by the operator only (via the status subresource)
+        status: {}
+      additionalPrinterColumns:
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Requesters
+          type: string
+          jsonPath: .status.requesters
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
       schema:
         openAPIV3Schema:
           type: object
           properties:
-            spec: 
+            spec:
               type: object
               properties:
-                operator:
+                requests:
                   type: object
-                  properties:
-                    namespace:
-                      type: string 
-                      description: Kubernetes namespace
-                    requester: 
-                      type: array
-                      items:
+                  description: >-
+                    requests by request key ('<requester ID>@<DeploymentRequest ID>'). Requests are added or
+                    withdrawn via JSON merge patch (null withdraws a request). The topics of all requests are
+                    bridged. Without requests, the Helm releases are uninstalled, but the Custom Resource is kept.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      requesterId:
                         type: string
-                      description: stores the requesters
-                    shutdown:
-                      type: boolean
-                configCommon:
+                        description: ID of the requester (e.g., an approaching vehicle)
+                      ros2mqtt:
+                        type: array
+                        description: topics bridged from ROS to the MQTT broker by the source client
+                        items:
+                          type: object
+                          required: [rosTopic, mqttTopic]
+                          properties:
+                            rosTopic:
+                              type: string
+                            mqttTopic:
+                              type: string
+                      mqtt2ros:
+                        type: array
+                        description: topics bridged from the MQTT broker to ROS by the target client
+                        items:
+                          type: object
+                          required: [rosTopic, mqttTopic]
+                          properties:
+                            rosTopic:
+                              type: string
+                            mqttTopic:
+                              type: string
+                charts:
                   type: object
-                  properties:
-                    replicaCount:
-                      type: integer
-                    labelTag:
-                      type: string
-                    resourceLabels: 
-                      type: object
-                      additionalProperties:
+                  description: >-
+                    Helm charts of the ITS services by application type (TYPE_MQTT).
+                  additionalProperties:
+                    type: object
+                    required:
+                      - chart
+                    properties:
+                      chart:
                         type: string
-                    terminationGracePeriodSeconds: 
-                      type: integer
-                    image: 
-                      type: object
-                      properties:
-                        repository: 
-                          type: string
-                        tag: 
-                          type: string
-                    broker:
-                      type: object
-                      properties:
-                        host:
-                          type: string
-                        port:
-                          type: integer
-                configSource:
+                        description: >-
+                          chart reference 'oci://<registry>/<path>/<chart>' (without tag) or absolute path to a
+                          chart archive or directory in the operator container
+                      chartVersion:
+                        type: string
+                        # null removes the version via JSON merge patch
+                        nullable: true
+                        description: exact chart version (OCI tag); without it, the latest release is used
+                sourceClient:
                   type: object
-                  properties:
-                    name: 
-                      type: string
-                    commandOverride: 
-                      type: array
-                      items: 
-                        type: string
-                    nodeSelector:
-                      type: object
-                      additionalProperties:
-                        type: string
-                    configMQTT:
-                      type: object
-                      x-kubernetes-preserve-unknown-fields: true
-                      description: stores the configuration
-                configTarget:
+                  description: >-
+                    Helm values of the source MQTT client (chart 'mqtt-client', based on the OpenADS base chart
+                    'openadservice', values below 'openadservice', whose schema the chart defines), which bridges ROS
+                    topics to the MQTT broker. The bridged topics (ROS parameter 'bridge' in
+                    'openadservice.rosParamFileData') are set by the operator based on the requests. Not deployed if
+                    no request has topics in this direction.
+                  # the values are not pruned: the chart defines their schema
+                  x-kubernetes-preserve-unknown-fields: true
+                targetClient:
                   type: object
-                  properties:
-                    name: 
-                      type: string
-                    commandOverride: 
-                      type: array
-                      items: 
-                        type: string
-                    nodeSelector:
-                      type: object
-                      additionalProperties:
-                        type: string
-                    configMQTT:
-                      type: object
-                      x-kubernetes-preserve-unknown-fields: true
-                      description: stores the configuration
+                  description: >-
+                    Helm values of the target MQTT client (chart 'mqtt-client', based on the OpenADS base chart
+                    'openadservice', values below 'openadservice', whose schema the chart defines), which bridges MQTT
+                    topics from the MQTT broker to ROS. The bridged topics (ROS parameter 'bridge' in
+                    'openadservice.rosParamFileData') are set by the operator based on the requests. Not deployed if
+                    no request has topics in this direction.
+                  # the values are not pruned: the chart defines their schema
+                  x-kubernetes-preserve-unknown-fields: true
+            status:
+              type: object
+              description: observed state, written by the operator
+              properties:
+                phase:
+                  type: string
+                  description: Running (at least one request) or Idle (no request)
+                requesters:
+                  type: array
+                  items:
+                    type: string
+                releases:
+                  type: array
+                  description: names of the installed Helm releases
+                  items:
+                    type: string
+                observedGeneration:
+                  type: integer
+                  format: int64
+                topicsRos2Mqtt:
+                  type: array
+                  description: ROS topics bridged to the MQTT broker by the source client (all requests)
+                  items:
+                    type: string
+                topicsMqtt2Ros:
+                  type: array
+                  description: ROS topics published from the MQTT broker by the target client (all requests)
+                  items:
+                    type: string
   # either Namespaced or Cluster
   scope: Namespaced
   names:

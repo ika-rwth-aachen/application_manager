@@ -1,0 +1,26 @@
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: application-manager-demo
+servers: 1
+agents: 2
+volumes:
+  # time zone of the host, mounted into the containers by the Helm charts of the ITS services
+  - volume: /etc/timezone:/etc/timezone:ro
+    nodeFilters:
+      - all
+  - volume: /etc/localtime:/etc/localtime:ro
+    nodeFilters:
+      - all
+options:
+  k3s:
+    nodeLabels:
+      - label: node_id=cloud
+        nodeFilters:
+          - server:0
+      - label: node_id=vehicle_00
+        nodeFilters:
+          - agent:0
+      - label: node_id=vehicle_01
+        nodeFilters:
+          - agent:1
