@@ -81,11 +81,12 @@ The [demo](../demo/) of the Application Manager can also run the MQTT Connection
     kubectl get mqttconnection mqtt-connection-cloud-vehicle-00 -o jsonpath='{.status}'
     kubectl get pods -o wide
     ```
-1. Withdraw the request of `planning` with a JSON merge patch, as the Application Manager does on shutdown. The operator upgrades the clients, which only bridge the topic of `perception` now.
+1. Withdraw the request of `planning` with a JSON merge patch, as the Application Manager does on shutdown. The operator upgrades the clients, which restart and only bridge the topic of `perception` now.
     ```bash
     kubectl patch mqttconnection mqtt-connection-cloud-vehicle-00 --type merge \
       -p '{"spec": {"requests": {"vehicle_00@planning": null}}}'
     kubectl get mqttconnection mqtt-connection-cloud-vehicle-00 -o jsonpath='{.status}'
+    kubectl get pods -o wide
     ```
 1. Withdraw the last request. The operator uninstalls the clients, but keeps the custom resource (phase `Idle`), so that requests can be added again.
     ```bash

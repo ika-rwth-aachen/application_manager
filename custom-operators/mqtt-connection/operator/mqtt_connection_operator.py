@@ -16,7 +16,8 @@ shared by its requesters:
 
 The operator bridges the topics of all requests: it merges the topic pairs of all requests and sets them in the ROS
 configuration of the clients (ROS parameter 'bridge'). So, requests with different topics (e.g., of different
-applications) do not overwrite each other, and the topics of a withdrawn request are not bridged anymore.
+applications) do not overwrite each other, and the topics of a withdrawn request are not bridged anymore. The clients
+read their topics only at startup, so a client is restarted when its topics change.
 
 Both clients are deployed as separate Helm releases. A client without bridged topics is not deployed (e.g., if no
 request needs a topic in this direction). See 'operator_utils' for the reconciliation of the Helm releases and the
@@ -32,6 +33,7 @@ from operator_utils import (
     HelmReleaseDefinition,
     initialize_operator,
     reconcile_helm_releases,
+    set_ros_parameters_checksum,
     uninstall_helm_releases,
     update_ros_parameters,
 )
@@ -119,7 +121,8 @@ async def delete_connection(memo, name, namespace, logger, **kwargs) -> None:
 def configure_helm_values(spec: Mapping, helm_values: dict) -> dict:
     """Sets the bridged topics of all requests in the ROS configuration of the source and the target MQTT client.
 
-    A client without bridged topics is not deployed (its Helm values are emptied).
+    A client without bridged topics is not deployed (its Helm values are emptied). A client whose topics change is
+    restarted (checksum of its ROS configuration in its pod template).
 
     Args:
         spec (Mapping): The spec of the Custom Resource
@@ -140,6 +143,7 @@ def configure_helm_values(spec: Mapping, helm_values: dict) -> dict:
             helm_values[spec_key] = {}
             continue
         update_ros_parameters(helm_values.get(spec_key), {"bridge": bridge_config})
+        set_ros_parameters_checksum(helm_values[spec_key])
 
     return {
         "topicsRos2Mqtt": [pair["rosTopic"] for pair in ros2mqtt],

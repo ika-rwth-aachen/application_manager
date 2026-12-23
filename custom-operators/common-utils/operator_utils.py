@@ -17,7 +17,8 @@ The spec of the Custom Resources declares the complete desired state:
     as a separate Helm release of its chart. Its Helm values are given under its key in the spec (see
     'HelmReleaseDefinition'). The charts are based on the OpenADS base chart 'openadservice' (values below
     'openadservice'); the operators change only the ROS parameter file ('openadservice.rosParamFileData', see
-    'update_ros_parameters').
+    'update_ros_parameters') and, for ITS services which read it only at startup, its checksum in the pod template
+    (see 'set_ros_parameters_checksum').
 
 The charts are pulled once and cached: the charts of the application registry interface of the operator (if
 configured) at startup, all other charts on first use (see 'initialize_operator' and 'fetch_charts').
@@ -41,6 +42,7 @@ manager.
 import asyncio
 import base64
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -70,6 +72,9 @@ HELM_CHART_ENTRY_KEYS = {"type", "chart", "chart_version"}
 
 # '{{' escaped for a Helm value which the chart renders as template (see 'escape_helm_template')
 HELM_TEMPLATE_ESCAPED_BRACES = '{{ "{{" }}'
+
+# Pod template annotation with the checksum of the ROS parameter file (see 'set_ros_parameters_checksum')
+ROS_PARAMETERS_CHECKSUM_ANNOTATION = "ika.rwth-aachen.de/ros-parameters-checksum"
 
 # Maximum time in seconds to wait until the Deployments of a Helm release are ready (see
 # 'HelmReleaseDefinition.wait_until_ready'); can be set with the environment variable 'RELEASE_READY_TIMEOUT'
@@ -1159,6 +1164,20 @@ def update_ros_parameters(service_values: Optional[dict], ros_parameters: Mappin
     openadservice_values["rosParamFileData"] = escape_helm_template(
         yaml.safe_dump(ros_config, default_flow_style=False, sort_keys=False)
     )
+
+
+def set_ros_parameters_checksum(service_values: dict) -> None:
+    """Sets the checksum of the ROS parameter file as pod template annotation, so that a change restarts the pods
+
+    For ITS services which read their ROS parameters only at startup. Needs the 'overrides' of 'openadservice' (>= 1.3.0).
+
+    Args:
+        service_values (dict): Helm values of the ITS service with the ROS parameter file (modified in place)
+    """
+    openadservice_values = service_values["openadservice"]
+    checksum = hashlib.sha256(openadservice_values["rosParamFileData"].encode()).hexdigest()
+    annotations = {"annotations": {ROS_PARAMETERS_CHECKSUM_ANNOTATION: checksum}}
+    _merge_recursively(openadservice_values, {"overrides": {"deployment": {"spec": {"template": {"metadata": annotations}}}}})
 
 
 def _merge_recursively(target: dict, source: Mapping[str, Any]) -> None:

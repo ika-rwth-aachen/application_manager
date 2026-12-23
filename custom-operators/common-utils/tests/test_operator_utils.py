@@ -20,6 +20,8 @@ from operator_utils import (
     HelmReleaseDefinition,
     load_operator_config,
     OperatorConfig,
+    ROS_PARAMETERS_CHECKSUM_ANNOTATION,
+    set_ros_parameters_checksum,
     unescape_helm_template,
     update_ros_parameters,
 )
@@ -285,6 +287,38 @@ def test_update_ros_parameters_with_invalid_file_is_permanent_error(ros_paramete
     """An invalid ROS parameter file raises a kopf.PermanentError"""
     with pytest.raises(kopf.PermanentError, match=message):
         update_ros_parameters({"openadservice": {"rosParamFileData": ros_parameter_file}}, {"a": 2})
+
+
+def get_ros_parameters_checksum(service_values: dict) -> str:
+    """Checksum of the ROS parameter file in the pod template overrides of an ITS service"""
+    pod_metadata = service_values["openadservice"]["overrides"]["deployment"]["spec"]["template"]["metadata"]
+    return pod_metadata["annotations"][ROS_PARAMETERS_CHECKSUM_ANNOTATION]
+
+
+def test_ros_parameters_checksum_changes_only_with_ros_parameters():
+    """The checksum is the same for the same ROS parameters and differs for changed ones"""
+    checksums = []
+    for topics in (["/a"], ["/a"], ["/a", "/b"]):
+        values = build_service_values({"bridge": {}})
+        update_ros_parameters(values, {"bridge": {"ros2mqtt": {"ros_topics": topics}}})
+        set_ros_parameters_checksum(values)
+        checksums.append(get_ros_parameters_checksum(values))
+    assert checksums[0] == checksums[1] != checksums[2]
+
+
+def test_ros_parameters_checksum_keeps_other_overrides():
+    """Overrides of the Helm values (e.g., other pod annotations) are kept"""
+    values = build_service_values({"a": 1})
+    values["openadservice"]["overrides"] = {
+        "deployment": {"spec": {"strategy": {"type": "Recreate"}, "template": {"metadata": {"annotations": {"x": "y"}}}}},
+        "service": {"spec": {"type": "NodePort"}},
+    }
+    set_ros_parameters_checksum(values)
+    overrides = values["openadservice"]["overrides"]
+    assert overrides["deployment"]["spec"]["strategy"] == {"type": "Recreate"}
+    assert overrides["deployment"]["spec"]["template"]["metadata"]["annotations"]["x"] == "y"
+    assert overrides["service"] == {"spec": {"type": "NodePort"}}
+    assert len(get_ros_parameters_checksum(values)) == 64
 
 
 @pytest.mark.parametrize("text", ["", "a", "{{", "{{{", "a{{b}}c", '{{ "{{" }}', "{ {{ }}"])

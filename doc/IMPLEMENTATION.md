@@ -66,6 +66,7 @@ Each shared ITS service instance has one custom resource. Its name is derived fr
 - `spec.charts` gives the chart of each ITS service of the custom resource by type, as resolved with the [application registry interface](#application-registry-interface), e.g., `TYPE_OBJECT_FUSION: {chart: oci://…/object-fusion, chartVersion: "1.4.0"}`. `chartVersion` is `null` for the latest release. If the chart changes (e.g., after a restart of the Application Manager with another interface), the operator upgrades the Helm release to it.
 - The custom operators are stateless. On every change of the spec, an operator merges the inputs of the location and of all requests, installs or upgrades its Helm releases, or uninstalls them if no request is left (phase `Idle`; the custom resource is kept).
 - The Object Fusion and the Cooperative Trajectory Planner are reconfigured at runtime: the upgrade changes the ConfigMap with their ROS 2 parameters file, and the [K8s ConfigMap Watcher](https://github.com/ika-rwth-aachen/k8s_configmap_watcher) sets the changed parameters in the running node.
+- The MQTT clients read their topics only at startup: the operator sets the checksum of their ROS 2 parameters file as pod annotation, so Kubernetes restarts a client when its topics change (requires the `overrides` of the `openadservice` chart, version 1.3.0 or later).
 
 ### Dedicated: Helm Releases
 
