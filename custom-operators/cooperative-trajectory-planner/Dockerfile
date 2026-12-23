@@ -10,4 +10,4 @@ RUN pip install -r ./tmp/requirements.txt
 ADD ./operator /operator
 ADD ./common-utils/helm_api.py /operator/helm_api.py
 ADD ./common-utils/operator_utils.py /operator/operator_utils.py
-CMD kopf run /operator/cooperative_trajectory_planner_operator.py
+CMD kopf run --all-namespaces /operator/cooperative_trajectory_planner_operator.py

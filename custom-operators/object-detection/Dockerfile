@@ -10,4 +10,4 @@ RUN pip install -r ./tmp/requirements.txt
 ADD ./operator /operator
 ADD ./common-utils/helm_api.py /operator/helm_api.py
 ADD ./common-utils/operator_utils.py /operator/operator_utils.py
-CMD kopf run /operator/object_detection_operator.py
+CMD kopf run --all-namespaces /operator/object_detection_operator.py
